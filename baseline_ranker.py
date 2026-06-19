@@ -10,7 +10,7 @@ Baseline 定义：
 
 用法：
     python baseline_ranker.py
-    python baseline_ranker.py --test-set-ind 14
+    python baseline_ranker.py --test-set-ind 14 --compute-map
     python baseline_ranker.py --add-features DaysSinceCustLastPurchasedArt,LastWeekPopularity
 """
 
@@ -41,14 +41,16 @@ BASELINE_FEATURES = [
     'NumListsAppeared',
 ]
 
+DEFAULT_SUBMISSION_SET_IND = len(ranker_weeks) - 1
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Train and evaluate the ranker baseline.')
     parser.add_argument(
         '--test-set-ind',
         type=int,
-        default=RANKER_MODEL_PARAMS['test_set_ind'],
-        help='Validation week index in ranker_weeks.',
+        default=DEFAULT_SUBMISSION_SET_IND,
+        help='Target week index in ranker_weeks. Defaults to FULL week for Kaggle submission.',
     )
     parser.add_argument(
         '--n-models',
@@ -61,6 +63,11 @@ def parse_args():
         type=str,
         default='',
         help='Comma-separated extra feature names to add on top of the baseline.',
+    )
+    parser.add_argument(
+        '--compute-map',
+        action='store_true',
+        help='Compute local MAP@12. Requires a labeled non-FULL validation week.',
     )
     return parser.parse_args()
 
@@ -86,7 +93,6 @@ def main():
         raise ValueError(
             f'test_set_ind must be between 0 and {len(ranker_weeks) - 1}, got {test_set_ind}.'
         )
-
     extra_features = [f for f in args.add_features.split(',') if f.strip()]
 
     print('=' * 50)
@@ -146,7 +152,11 @@ def main():
     print(f'  Saved: {output_path}')
 
     test_start, test_end = ranker_weeks[test_set_ind]
-    if test_set_ind < len(ranker_weeks) - 1:
+    if args.compute_map:
+        if test_set_ind >= len(ranker_weeks) - 1:
+            raise ValueError(
+                'FULL week has no ground truth. Use a labeled validation week with --compute-map.'
+            )
         print('\n[Step 7] Computing MAP@12 ...')
         df_trans = pd.read_parquet(f'{PROCESSED_DIR}/transactions.parquet')
         df_trans['t_dat'] = pd.to_datetime(df_trans['t_dat'])
@@ -158,7 +168,7 @@ def main():
         score = calculate_precision(df_final, df_trans_test)
         print(f'  MAP@12: {score:.6f}')
     else:
-        print(f'\n[Step 7] Skipping MAP@12 (FULL week {test_start}–{test_end}, no ground truth)')
+        print(f'\n[Step 7] Skipping local MAP@12. Generated submission for {test_start}–{test_end}.')
 
     print('\nDone.')
 
